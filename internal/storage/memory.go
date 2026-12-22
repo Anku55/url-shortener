@@ -21,3 +21,11 @@ func (m *MemoryStorage) Get(shortCode string) (string, bool) {
 	}
 	return value, true
 }
+
+func (m *MemoryStorage) Exists(shortCode string) bool {
+	_, exist := m.urls[shortCode]
+	if !exist {
+		return false
+	}
+	return true
+}

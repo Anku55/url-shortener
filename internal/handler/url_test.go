@@ -12,7 +12,7 @@ import (
 
 func TestRedirect(t *testing.T) {
 	store := storage.NewMemoryStorage()
-	urlService := service.NewURLService(store)
+	urlService := service.NewURLService(store, service.GenerateShortCode)
 	urlHandler := NewURLHandler(urlService)
 
 	shortCode := "abc123"
@@ -46,7 +46,7 @@ func TestRedirect(t *testing.T) {
 
 func TestRedirectNotFound(t *testing.T) {
 	store := storage.NewMemoryStorage()
-	urlService := service.NewURLService(store)
+	urlService := service.NewURLService(store, service.GenerateShortCode)
 	urlHandler := NewURLHandler(urlService)
 
 	req := httptest.NewRequest(http.MethodGet, "/doesNotExist", nil)
@@ -65,7 +65,7 @@ func TestRedirectNotFound(t *testing.T) {
 
 func TestRedirectMethodNotAllowed(t *testing.T) {
 	store := storage.NewMemoryStorage()
-	urlService := service.NewURLService(store)
+	urlService := service.NewURLService(store, service.GenerateShortCode)
 	urlHandler := NewURLHandler(urlService)
 
 	req := httptest.NewRequest(http.MethodPost, "/abc123", nil)
@@ -84,8 +84,13 @@ func TestRedirectMethodNotAllowed(t *testing.T) {
 
 func TestShortenInvalidURL(t *testing.T) {
 	store := storage.NewMemoryStorage()
-	service := service.NewURLService(store)
-	handler := NewURLHandler(service)
+
+	urlService := service.NewURLService(
+		store,
+		service.GenerateShortCode,
+	)
+
+	urlHandler := NewURLHandler(urlService)
 
 	body := `{"url":"hello"}`
 
@@ -97,15 +102,13 @@ func TestShortenInvalidURL(t *testing.T) {
 
 	recorder := httptest.NewRecorder()
 
-	handler.Shorten(recorder, req)
+	urlHandler.Shorten(recorder, req)
 
-	response := recorder.Result()
-
-	if response.StatusCode != http.StatusBadRequest {
+	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf(
 			"expected status %d, got %d",
 			http.StatusBadRequest,
-			response.StatusCode,
+			recorder.Code,
 		)
 	}
 }

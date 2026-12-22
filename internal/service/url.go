@@ -7,42 +7,57 @@ import (
 	"net/url"
 )
 
-const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+const (
+	charset    = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	maxRetries = 5
+)
 
 type Storage interface {
 	Set(shortCode string, originalURL string)
 	Get(shortCode string) (string, bool)
+	Exists(shortCode string) bool
 }
 
 type URLService struct {
-	storage Storage
+	storage      Storage
+	generateCode func(int) (string, error)
 }
 
-func NewURLService(storage Storage) *URLService {
+func NewURLService(
+	storage Storage,
+	generateCode func(int) (string, error),
+) *URLService {
 	return &URLService{
-		storage: storage,
+		storage:      storage,
+		generateCode: generateCode,
 	}
 }
 
 func (s *URLService) ShortenURL(originalURL string) (string, error) {
-	err:=validateURL(originalURL)
-	if err!=nil{
-		return "",err
-	}
-	shortCode, err := generateShortCode(6)
+	err := validateURL(originalURL)
 	if err != nil {
 		return "", err
 	}
+	for attempts := 0; attempts < maxRetries; attempts++ {
 
-	s.storage.Set(shortCode, originalURL)
+		shortCode, err := s.generateCode(6)
+		if err != nil {
+			return "", err
+		}
 
-	return shortCode, nil
+		if !s.storage.Exists(shortCode) {
+			s.storage.Set(shortCode, originalURL)
+			return shortCode, nil
+		}
+	}
+
+	return "", fmt.Errorf("unable to generate unique short code")
 }
 func (s *URLService) GetOriginalURL(shortCode string) (string, bool) {
 	return s.storage.Get(shortCode)
 }
 
-func generateShortCode(length int) (string, error) {
+func GenerateShortCode(length int) (string, error) {
 	result := make([]byte, length)
 
 	for i := range result {
@@ -72,7 +87,6 @@ func validateURL(originalURL string) error {
 	if parsedURL.Host == "" {
 		return fmt.Errorf("url host cannot be empty")
 	}
-
 
 	return nil
 }

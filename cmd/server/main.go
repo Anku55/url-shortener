@@ -12,7 +12,7 @@ import (
 func main() {
 	store := storage.NewMemoryStorage()
 
-	urlService := service.NewURLService(store)
+	urlService := service.NewURLService(store, service.GenerateShortCode)
 
 	urlHandler := handler.NewURLHandler(urlService)
 
