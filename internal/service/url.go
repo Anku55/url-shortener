@@ -1,8 +1,11 @@
 package service
 
 import (
+	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
+	"github.com/Anku55/url-shortener/internal/domain"
 	"math/big"
 	"net/url"
 )
@@ -13,9 +16,8 @@ const (
 )
 
 type Storage interface {
-	Set(shortCode string, originalURL string)
-	Get(shortCode string) (string, bool)
-	Exists(shortCode string) bool
+	Set(ctx context.Context, shortCode string, originalURL string) error
+	Get(ctx context.Context, shortCode string) (string, error)
 }
 
 type URLService struct {
@@ -33,7 +35,7 @@ func NewURLService(
 	}
 }
 
-func (s *URLService) ShortenURL(originalURL string) (string, error) {
+func (s *URLService) ShortenURL(ctx context.Context, originalURL string) (string, error) {
 	err := validateURL(originalURL)
 	if err != nil {
 		return "", err
@@ -44,17 +46,21 @@ func (s *URLService) ShortenURL(originalURL string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-
-		if !s.storage.Exists(shortCode) {
-			s.storage.Set(shortCode, originalURL)
+		err = s.storage.Set(ctx, shortCode, originalURL)
+		if err == nil {
 			return shortCode, nil
 		}
+		if errors.Is(err, domain.ErrCodeAlreadyExists) {
+			continue
+		}
+		return "", err
 	}
 
-	return "", fmt.Errorf("unable to generate unique short code")
+	return "", fmt.Errorf("unable to generate unique short code after %d attempts", maxRetries)
 }
-func (s *URLService) GetOriginalURL(shortCode string) (string, bool) {
-	return s.storage.Get(shortCode)
+
+func (s *URLService) GetOriginalURL(ctx context.Context, shortCode string) (string, error) {
+	return s.storage.Get(ctx, shortCode)
 }
 
 func GenerateShortCode(length int) (string, error) {

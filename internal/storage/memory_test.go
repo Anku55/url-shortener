@@ -1,20 +1,27 @@
 package storage
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
+
+	"github.com/Anku55/url-shortener/internal/domain"
 )
 
 func TestMemoryStorage_SetAndGet(t *testing.T) {
 	storage := NewMemoryStorage()
 
-	storage.Set("abc123", "https://github.com")
+	err := storage.Set(context.Background(), "abc123", "https://github.com")
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	url, exists := storage.Get("abc123")
+	url, err := storage.Get(context.Background(), "abc123")
 
-	if !exists {
-		t.Fatal("expected URL to exist")
+	if err != nil {
+		t.Fatalf("Get() returned unexpected error: %v", err)
 	}
 
 	if url != "https://github.com" {
@@ -35,87 +42,117 @@ func TestMemoryStorageConcurrentSet(t *testing.T) {
 
 			code := fmt.Sprintf("code-%d", i)
 			url := fmt.Sprintf("https://example.com/%d", i)
-			store.Set(code, url)
-
+			if err := store.Set(context.Background(), code, url); err != nil {
+				t.Errorf("failed to insert %s: %v", code, err)
+			}
 		}(i)
-
 	}
 
 	wg.Wait()
 	for i := 0; i < 100; i++ {
 		code := fmt.Sprintf("code-%d", i)
 		url := fmt.Sprintf("https://example.com/%d", i)
-		getUrl, exists := store.Get(code)
-		if !exists {
+		getURL, err := store.Get(context.Background(), code)
+		if err != nil {
 			t.Fatalf("expected URL for code %s to exist", code)
 		}
 
-		if getUrl != url {
-			t.Errorf("for code %s: expected %s, got %s", code, url, getUrl)
+		if getURL != url {
+			t.Errorf("for code %s: expected %s, got %s", code, url, getURL)
 		}
 	}
-
-	
 }
 
-
 func TestMemoryStorageConcurrentReadWrite(t *testing.T) {
-    store := NewMemoryStorage()
+	store := NewMemoryStorage()
 
-    var wg sync.WaitGroup
+	var wg sync.WaitGroup
 
-    code := "code-1"
-    expectedURL := "https://example.com/1"
+	code := "code-1"
+	expectedURL := "https://example.com/1"
 
-    // Insert initial data so readers have something to read.
-    store.Set(code, expectedURL)
+	// Insert initial data so readers have something to read.
+	if err := store.Set(context.Background(), code, expectedURL); err != nil {
+		t.Fatal(err)
+	}
+	// Launch 50 writers.
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
 
-    // Launch 50 writers.
-    for i := 0; i < 50; i++ {
-        wg.Add(1)
+		go func() {
+			defer wg.Done()
 
-        go func() {
-            defer wg.Done()
+			err := store.Set(context.Background(), code, expectedURL)
+			if !errors.Is(err, domain.ErrCodeAlreadyExists) {
+				t.Errorf("expected duplicate-code error, got %v", err)
+			}
+		}()
+	}
 
-            store.Set(code, expectedURL)
-        }()
-    }
+	// Launch 50 readers.
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
 
-    // Launch 50 readers.
-    for i := 0; i < 50; i++ {
-        wg.Add(1)
+		go func() {
+			defer wg.Done()
 
-        go func() {
-            defer wg.Done()
+			gotURL, err := store.Get(context.Background(), code)
 
-            gotURL, exists := store.Get(code)
+			if err != nil {
+				t.Error("expected URL to exist")
+				return
+			}
 
-            if !exists {
-                t.Error("expected URL to exist")
-                return
-            }
+			if gotURL != expectedURL {
+				t.Errorf("expected %s, got %s", expectedURL, gotURL)
+			}
+		}()
+	}
 
-            if gotURL != expectedURL {
-                t.Errorf("expected %s, got %s", expectedURL, gotURL)
-            }
+	// Wait for all 100 goroutines.
+	wg.Wait()
 
-            if !store.Exists(code) {
-                t.Error("expected short code to exist")
-            }
-        }()
-    }
+	// Verify final state.
+	gotURL, err := store.Get(context.Background(), code)
 
-    // Wait for all 100 goroutines.
-    wg.Wait()
+	if err != nil {
+		t.Fatal("expected URL to exist after concurrent operations")
+	}
 
-    // Verify final state.
-    gotURL, exists := store.Get(code)
+	if gotURL != expectedURL {
+		t.Errorf("expected %s, got %s", expectedURL, gotURL)
+	}
+}
 
-    if !exists {
-        t.Fatal("expected URL to exist after concurrent operations")
-    }
+func TestMemoryStorageDuplicateCode(t *testing.T) {
+	store := NewMemoryStorage()
 
-    if gotURL != expectedURL {
-        t.Errorf("expected %s, got %s", expectedURL, gotURL)
-    }
+	err := store.Set(context.Background(), "abc123", "https://github.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = store.Set(context.Background(), "abc123", "https://google.com")
+	if !errors.Is(err, domain.ErrCodeAlreadyExists) {
+		t.Fatalf("expected duplicate-code error, got %v", err)
+	}
+	getURL, err := store.Get(context.Background(), "abc123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if getURL != "https://github.com" {
+		t.Fatalf("expected https://github.com, got %s", getURL)
+	}
+
+}
+
+func TestMemoryStorageGetNotFound(t *testing.T) {
+	store := NewMemoryStorage()
+
+	_, err := store.Get(context.Background(), "unknown")
+
+	// Your assertions here
+	if !errors.Is(err, domain.ErrURLNotFound) {
+		t.Fatalf("expected not-found error, got %v", err)
+	}
 }

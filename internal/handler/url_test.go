@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,7 +19,7 @@ func TestRedirect(t *testing.T) {
 	shortCode := "abc123"
 	originalURL := "https://github.com"
 
-	store.Set(shortCode, originalURL)
+	store.Set(context.Background(),shortCode, originalURL)
 
 	req := httptest.NewRequest(http.MethodGet, "/abc123", nil)
 	recorder := httptest.NewRecorder()

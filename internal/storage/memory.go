@@ -1,7 +1,10 @@
 package storage
 
 import (
+	"context"
 	"sync"
+
+	"github.com/Anku55/url-shortener/internal/domain"
 )
 
 type MemoryStorage struct {
@@ -15,28 +18,45 @@ func NewMemoryStorage() *MemoryStorage {
 	}
 }
 
-func (m *MemoryStorage) Set(shortCode string, originalURL string) {
+func (m *MemoryStorage) Set(ctx context.Context, shortCode string, originalURL string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	if _, exists := m.urls[shortCode]; exists {
+		return domain.ErrCodeAlreadyExists
+	}
+
 	m.urls[shortCode] = originalURL
+	return nil
+
 }
 
-func (m *MemoryStorage) Get(shortCode string) (string, bool) {
+func (m *MemoryStorage) Get(
+	ctx context.Context,
+	shortCode string,
+) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+
 	value, exists := m.urls[shortCode]
 	if !exists {
-		return "", false
+		return "", domain.ErrURLNotFound
 	}
-	return value, true
-}
 
-func (m *MemoryStorage) Exists(shortCode string) bool {
-	m.mu.RLock()
-    defer m.mu.RUnlock()
-	_, exist := m.urls[shortCode]
-	if !exist {
-		return false
-	}
-	return true
+	return value, nil
 }

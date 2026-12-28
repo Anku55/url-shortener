@@ -1,9 +1,12 @@
 package service
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"testing"
 
+	"github.com/Anku55/url-shortener/internal/domain"
 	"github.com/Anku55/url-shortener/internal/storage"
 )
 
@@ -13,7 +16,7 @@ func TestShortenURL(t *testing.T) {
 
 	originalURL := "https://github.com"
 
-	shortCode, err := service.ShortenURL(originalURL)
+	shortCode, err := service.ShortenURL(context.Background(), originalURL)
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -23,10 +26,10 @@ func TestShortenURL(t *testing.T) {
 		t.Fatalf("expected short code length 6, got %d", len(shortCode))
 	}
 
-	url, exists := store.Get(shortCode)
+	url, exists := store.Get(context.Background(), shortCode)
 
-	if !exists {
-		t.Fatal("expected shortened URL to exist in storage")
+	if exists != nil {
+		t.Fatalf("expected shortened URL to exist: %v", exists)
 	}
 
 	if url != originalURL {
@@ -40,12 +43,16 @@ func TestGetOriginalURL(t *testing.T) {
 	shortCode := "abc123"
 	originalURL := "http://github.com"
 
-	store.Set(shortCode, originalURL)
+	err := store.Set(context.Background(), shortCode, originalURL)
+	if err != nil {
+		t.Fatalf("failed to insert URL: %v", err)
 
-	returnedURL, found := service.GetOriginalURL(shortCode)
+	}
 
-	if !found {
-		t.Fatal("expected shortened URL to be found")
+	returnedURL, found := service.GetOriginalURL(context.Background(), shortCode)
+
+	if found != nil {
+		t.Fatalf("expected shortened URL to be found, got: %v", found)
 	}
 
 	if returnedURL != originalURL {
@@ -58,10 +65,10 @@ func TestGetOriginalURLNotFound(t *testing.T) {
 	service := NewURLService(store, GenerateShortCode)
 	shortCode := "doesNotExist"
 
-	returnedURL, found := service.GetOriginalURL(shortCode)
+	returnedURL, found := service.GetOriginalURL(context.Background(), shortCode)
 
-	if found {
-		t.Fatal("expected short code not to be found")
+	if !errors.Is(found, domain.ErrURLNotFound) {
+		t.Fatalf("expected not-found error, got %v", found)
 	}
 
 	if returnedURL != "" {
@@ -74,7 +81,7 @@ func TestShortenURLInvalidURL(t *testing.T) {
 	service := NewURLService(store, GenerateShortCode)
 	invalidURL := "ftp://example.com "
 
-	shortCode, err := service.ShortenURL(invalidURL)
+	shortCode, err := service.ShortenURL(context.Background(), invalidURL)
 
 	if err == nil {
 		t.Fatal("expected an error for invalid URL")
@@ -90,8 +97,9 @@ func TestShortenURLCollision(t *testing.T) {
 	store := storage.NewMemoryStorage()
 
 	// Prepopulate storage with an existing short code
-	store.Set("abc123", "https://google.com")
-
+	if err := store.Set(context.Background(), "abc123", "https://google.com"); err != nil {
+		t.Fatalf("failed to prepopulate storage: %v", err)
+	}
 	// Fake generator returns collision first, then a new code
 	generator := fakeGenerator([]string{"abc123", "xyz789"})
 
@@ -100,7 +108,7 @@ func TestShortenURLCollision(t *testing.T) {
 	// Shorten a different URL
 	originalURL := "https://github.com"
 
-	shortCode, err := service.ShortenURL(originalURL)
+	shortCode, err := service.ShortenURL(context.Background(), originalURL)
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -112,9 +120,9 @@ func TestShortenURLCollision(t *testing.T) {
 	}
 
 	// Verify existing mapping was not overwritten
-	existingURL, exists := store.Get("abc123")
+	existingURL, exists := store.Get(context.Background(), "abc123")
 
-	if !exists {
+	if exists != nil {
 		t.Fatal("expected existing short code to exist")
 	}
 
@@ -123,9 +131,9 @@ func TestShortenURLCollision(t *testing.T) {
 	}
 
 	// Verify new mapping was stored
-	newURL, exists := store.Get("xyz789")
+	newURL, exists := store.Get(context.Background(), "xyz789")
 
-	if !exists {
+	if exists != nil {
 		t.Fatal("expected new short code to exist")
 	}
 
@@ -138,8 +146,13 @@ func fakeGenerator(codes []string) func(int) (string, error) {
 	index := 0
 
 	return func(length int) (string, error) {
+		if index >= len(codes) {
+			return "", fmt.Errorf("fake generator exhausted")
+		}
+
 		code := codes[index]
 		index++
+
 		return code, nil
 	}
 }
@@ -158,7 +171,9 @@ func TestShortenURLMaxRetries(t *testing.T) {
 	}
 
 	for _, code := range existingCodes {
-		store.Set(code, "https://google.com")
+		if err := store.Set(context.Background(), code, "https://google.com"); err != nil {
+			t.Fatalf("failed to prepopulate storage: %v", err)
+		}
 	}
 
 	// Generator returns a collision on every attempt
@@ -167,7 +182,7 @@ func TestShortenURLMaxRetries(t *testing.T) {
 	service := NewURLService(store, generator)
 
 	// Attempt to shorten a new URL
-	shortCode, err := service.ShortenURL("https://github.com")
+	shortCode, err := service.ShortenURL(context.Background(), "https://github.com")
 
 	// Verify that an error is returned
 	if err == nil {
@@ -181,9 +196,9 @@ func TestShortenURLMaxRetries(t *testing.T) {
 
 	// Verify that existing mappings remain unchanged
 	for _, code := range existingCodes {
-		originalURL, exists := store.Get(code)
+		originalURL, exists := store.Get(context.Background(), code)
 
-		if !exists {
+		if exists != nil {
 			t.Fatalf("expected %s to exist in storage", code)
 		}
 
@@ -198,9 +213,13 @@ type trackingStorage struct {
 	setCalls int
 }
 
-func (s *trackingStorage) Set(code, originalURL string) {
+func (s *trackingStorage) Set(
+	ctx context.Context,
+	code string,
+	originalURL string,
+) error {
 	s.setCalls++
-	s.Storage.Set(code, originalURL)
+	return s.Storage.Set(ctx, code, originalURL)
 }
 
 func TestShortenURLGeneratorFailure(t *testing.T) {
@@ -216,10 +235,9 @@ func TestShortenURLGeneratorFailure(t *testing.T) {
 	}
 
 	service := NewURLService(store, failingGenerator)
-
 	originalURL := "https://github.com"
 
-	shortCode, err := service.ShortenURL(originalURL)
+	shortCode, err := service.ShortenURL(context.Background(), originalURL)
 
 	if err == nil {
 		t.Fatal("expected generator error")

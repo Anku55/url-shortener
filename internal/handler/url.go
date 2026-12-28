@@ -40,7 +40,7 @@ func (h *URLHandler) Shorten(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	shortCode, err := h.service.ShortenURL(req.URL)
+	shortCode, err := h.service.ShortenURL(r.Context(), req.URL)
 	if err != nil {
 		http.Error(w, "failed to shorten URL", http.StatusBadRequest)
 		return
@@ -64,8 +64,8 @@ func (h *URLHandler) Redirect(w http.ResponseWriter, r *http.Request) {
 
 	shortCode := strings.TrimPrefix(r.URL.Path, "/")
 
-	originalURL, found := h.service.GetOriginalURL(shortCode)
-	if !found {
+	originalURL, found := h.service.GetOriginalURL(r.Context(), shortCode)
+	if found != nil {
 		http.Error(w, "short URL not found", http.StatusNotFound)
 		return
 	}
