@@ -5,9 +5,10 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"github.com/Anku55/url-shortener/internal/domain"
 	"math/big"
 	"net/url"
+
+	"github.com/Anku55/url-shortener/internal/domain"
 )
 
 const (
@@ -86,12 +87,15 @@ func validateURL(originalURL string) error {
 	}
 
 	if parsedURL.Scheme != "http" && parsedURL.Scheme != "https" {
-		return fmt.Errorf("invalid scheme: %s (only http and https are allowed)", parsedURL.Scheme)
-
+		return fmt.Errorf(
+			"%w: invalid scheme %q (only http and https are allowed)",
+			domain.ErrInvalidURL,
+			parsedURL.Scheme,
+		)
 	}
 
 	if parsedURL.Host == "" {
-		return fmt.Errorf("url host cannot be empty")
+		return fmt.Errorf("%w: URL host cannot be empty", domain.ErrInvalidURL)
 	}
 
 	return nil

@@ -2,9 +2,11 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
+	"github.com/Anku55/url-shortener/internal/domain"
 	"github.com/Anku55/url-shortener/internal/service"
 )
 
@@ -41,8 +43,13 @@ func (h *URLHandler) Shorten(w http.ResponseWriter, r *http.Request) {
 	}
 
 	shortCode, err := h.service.ShortenURL(r.Context(), req.URL)
+
 	if err != nil {
-		http.Error(w, "failed to shorten URL", http.StatusBadRequest)
+		if errors.Is(err, domain.ErrInvalidURL) {
+			http.Error(w, "invalid URL", http.StatusBadRequest)
+			return
+		}
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
 
@@ -64,9 +71,14 @@ func (h *URLHandler) Redirect(w http.ResponseWriter, r *http.Request) {
 
 	shortCode := strings.TrimPrefix(r.URL.Path, "/")
 
-	originalURL, found := h.service.GetOriginalURL(r.Context(), shortCode)
-	if found != nil {
-		http.Error(w, "short URL not found", http.StatusNotFound)
+	originalURL, err := h.service.GetOriginalURL(r.Context(), shortCode)
+	if err != nil {
+		if errors.Is(err, domain.ErrURLNotFound) {
+			http.Error(w, "short URL not found", http.StatusNotFound)
+			return
+		}
+
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 
