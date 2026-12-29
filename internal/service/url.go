@@ -41,19 +41,22 @@ func (s *URLService) ShortenURL(ctx context.Context, originalURL string) (string
 	if err != nil {
 		return "", err
 	}
-	for attempts := 0; attempts < maxRetries; attempts++ {
 
+	for attempts := 0; attempts < maxRetries; attempts++ {
 		shortCode, err := s.generateCode(6)
 		if err != nil {
 			return "", err
 		}
+
 		err = s.storage.Set(ctx, shortCode, originalURL)
 		if err == nil {
 			return shortCode, nil
 		}
+
 		if errors.Is(err, domain.ErrCodeAlreadyExists) {
 			continue
 		}
+
 		return "", err
 	}
 
@@ -81,7 +84,6 @@ func GenerateShortCode(length int) (string, error) {
 
 func validateURL(originalURL string) error {
 	parsedURL, err := url.Parse(originalURL)
-
 	if err != nil {
 		return err
 	}

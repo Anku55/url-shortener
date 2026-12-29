@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -39,7 +40,17 @@ func NewURLHandler(
 	}
 }
 
-// Logs unexpected application errors with request context.
+func classifyInternalError(err error) string {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return "context_canceled"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "deadline_exceeded"
+	default:
+		return "internal_error"
+	}
+}
+
 func (h *URLHandler) logInternalError(
 	r *http.Request,
 	operation string,
@@ -47,7 +58,7 @@ func (h *URLHandler) logInternalError(
 ) {
 	attrs := []any{
 		"operation", operation,
-		"error", err.Error(),
+		"error_category", classifyInternalError(err),
 	}
 
 	if id, ok := requestid.FromContext(r.Context()); ok {
