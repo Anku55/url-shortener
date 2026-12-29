@@ -15,6 +15,10 @@ import (
 	"github.com/Anku55/url-shortener/internal/handler"
 	"github.com/Anku55/url-shortener/internal/service"
 	"github.com/Anku55/url-shortener/internal/storage"
+	"log/slog"
+
+	applog "github.com/Anku55/url-shortener/internal/logger"
+	"github.com/Anku55/url-shortener/internal/middleware"
 )
 
 func main() {
@@ -47,6 +51,7 @@ func run() error {
 
 	urlService := service.NewURLService(store, service.GenerateShortCode)
 	urlHandler := handler.NewURLHandler(urlService)
+	appLogger := applog.New(slog.LevelInfo)
 
 	mux := http.NewServeMux()
 
@@ -54,8 +59,10 @@ func run() error {
 	mux.HandleFunc("/", urlHandler.Redirect)
 
 	server := &http.Server{
-		Addr:         ":8080",
-		Handler:      mux,
+		Addr: ":8080",
+		Handler: middleware.RequestIDMiddleware(
+			middleware.LoggingMiddleware(appLogger)(mux),
+		),
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 10 * time.Second,
 		IdleTimeout:  30 * time.Second,
