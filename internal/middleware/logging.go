@@ -1,9 +1,12 @@
+
 package middleware
 
 import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/Anku55/url-shortener/internal/requestid"
 )
 
 func LoggingMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
@@ -20,7 +23,8 @@ func LoggingMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 			next.ServeHTTP(sw, r)
 
 			duration := time.Since(start)
-			requestID, hasRequestID := RequestIDFromContext(r.Context())
+
+			requestID, hasRequestID := requestid.FromContext(r.Context())
 
 			attrs := []slog.Attr{
 				slog.String("method", r.Method),
@@ -35,13 +39,28 @@ func LoggingMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 
 			switch {
 			case sw.statusCode >= http.StatusInternalServerError:
-				logger.LogAttrs(r.Context(), slog.LevelError, "HTTP request completed", attrs...)
+				logger.LogAttrs(
+					r.Context(),
+					slog.LevelError,
+					"HTTP request completed",
+					attrs...,
+				)
 
 			case sw.statusCode >= http.StatusBadRequest:
-				logger.LogAttrs(r.Context(), slog.LevelWarn, "HTTP request completed", attrs...)
+				logger.LogAttrs(
+					r.Context(),
+					slog.LevelWarn,
+					"HTTP request completed",
+					attrs...,
+				)
 
 			default:
-				logger.LogAttrs(r.Context(), slog.LevelInfo, "HTTP request completed", attrs...)
+				logger.LogAttrs(
+					r.Context(),
+					slog.LevelInfo,
+					"HTTP request completed",
+					attrs...,
+				)
 			}
 		})
 	}

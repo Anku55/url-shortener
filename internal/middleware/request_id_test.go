@@ -1,3 +1,4 @@
+
 package middleware
 
 import (
@@ -6,6 +7,8 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+
+	"github.com/Anku55/url-shortener/internal/requestid"
 )
 
 func TestRequestIDMiddleware(t *testing.T) {
@@ -13,7 +16,7 @@ func TestRequestIDMiddleware(t *testing.T) {
 	var contextHasRequestID bool
 
 	nextHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		contextRequestID, contextHasRequestID = RequestIDFromContext(r.Context())
+		contextRequestID, contextHasRequestID = requestid.FromContext(r.Context())
 		w.WriteHeader(http.StatusOK)
 	})
 
@@ -23,6 +26,7 @@ func TestRequestIDMiddleware(t *testing.T) {
 	rec := httptest.NewRecorder()
 
 	handlerToTest.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK {
 		t.Errorf("expected status 200, got %d", rec.Code)
 	}
@@ -83,6 +87,7 @@ func TestRequestIDConcurrentRequests(t *testing.T) {
 
 	for i := 0; i < numRequests; i++ {
 		wg.Add(1)
+
 		go func() {
 			defer wg.Done()
 
@@ -99,13 +104,16 @@ func TestRequestIDConcurrentRequests(t *testing.T) {
 	close(ids)
 
 	seen := make(map[string]struct{}, numRequests)
+
 	for id := range ids {
 		if id == "" {
 			t.Fatal("expected non-empty request ID, got empty string")
 		}
+
 		if _, exists := seen[id]; exists {
 			t.Fatalf("duplicate request ID generated: %q", id)
 		}
+
 		seen[id] = struct{}{}
 	}
 

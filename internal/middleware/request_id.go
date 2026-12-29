@@ -1,15 +1,14 @@
 package middleware
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
+
+	"github.com/Anku55/url-shortener/internal/requestid"
 )
 
 const RequestIDHeader = "X-Request-ID"
-
-type requestIDContextKey struct{}
 
 func generateRequestID() (string, error) {
 	var id [16]byte
@@ -44,21 +43,11 @@ func requestIDMiddleware(
 			return
 		}
 
-		ctx := context.WithValue(
-			r.Context(),
-			requestIDContextKey{},
-			requestID,
-		)
-
+		ctx := requestid.WithContext(r.Context(), requestID)
 		r = r.WithContext(ctx)
 
 		w.Header().Set(RequestIDHeader, requestID)
 
 		next.ServeHTTP(w, r)
 	})
-}
-
-func RequestIDFromContext(ctx context.Context) (string, bool) {
-	requestID, ok := ctx.Value(requestIDContextKey{}).(string)
-	return requestID, ok
 }

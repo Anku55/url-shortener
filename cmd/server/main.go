@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -13,12 +14,10 @@ import (
 
 	"github.com/Anku55/url-shortener/internal/config"
 	"github.com/Anku55/url-shortener/internal/handler"
-	"github.com/Anku55/url-shortener/internal/service"
-	"github.com/Anku55/url-shortener/internal/storage"
-	"log/slog"
-
 	applog "github.com/Anku55/url-shortener/internal/logger"
 	"github.com/Anku55/url-shortener/internal/middleware"
+	"github.com/Anku55/url-shortener/internal/service"
+	"github.com/Anku55/url-shortener/internal/storage"
 )
 
 func main() {
@@ -49,9 +48,10 @@ func run() error {
 
 	store := storage.NewPostgresStorage(pool)
 
-	urlService := service.NewURLService(store, service.GenerateShortCode)
-	urlHandler := handler.NewURLHandler(urlService)
 	appLogger := applog.New(slog.LevelInfo)
+
+	urlService := service.NewURLService(store, service.GenerateShortCode)
+	urlHandler := handler.NewURLHandler(urlService, appLogger)
 
 	mux := http.NewServeMux()
 

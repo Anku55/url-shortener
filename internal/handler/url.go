@@ -3,10 +3,12 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/Anku55/url-shortener/internal/domain"
+	"github.com/Anku55/url-shortener/internal/requestid"
 	"github.com/Anku55/url-shortener/internal/service"
 )
 
@@ -20,12 +22,43 @@ type ShortenResponse struct {
 
 type URLHandler struct {
 	service *service.URLService
+	logger  *slog.Logger
 }
 
-func NewURLHandler(service *service.URLService) *URLHandler {
+func NewURLHandler(
+	service *service.URLService,
+	logger *slog.Logger,
+) *URLHandler {
+	if logger == nil {
+		logger = slog.Default()
+	}
+
 	return &URLHandler{
 		service: service,
+		logger:  logger,
 	}
+}
+
+// Logs unexpected application errors with request context.
+func (h *URLHandler) logInternalError(
+	r *http.Request,
+	operation string,
+	err error,
+) {
+	attrs := []any{
+		"operation", operation,
+		"error", err.Error(),
+	}
+
+	if id, ok := requestid.FromContext(r.Context()); ok {
+		attrs = append(attrs, "request_id", id)
+	}
+
+	h.logger.ErrorContext(
+		r.Context(),
+		"request processing failed",
+		attrs...,
+	)
 }
 
 func (h *URLHandler) Shorten(w http.ResponseWriter, r *http.Request) {
@@ -49,6 +82,9 @@ func (h *URLHandler) Shorten(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid URL", http.StatusBadRequest)
 			return
 		}
+
+		h.logInternalError(r, "shorten_url", err)
+
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
@@ -77,6 +113,8 @@ func (h *URLHandler) Redirect(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "short URL not found", http.StatusNotFound)
 			return
 		}
+
+		h.logInternalError(r, "get_original_url", err)
 
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
