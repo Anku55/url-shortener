@@ -2,9 +2,11 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -16,11 +18,55 @@ type fakeDBPinger struct {
 
 func (f *fakeDBPinger) Ping(ctx context.Context) error {
 	f.pingCalls++
+
 	if f.block {
 		<-ctx.Done()
 		return ctx.Err()
 	}
+
 	return f.err
+}
+
+// assertAPIErrorResponse verifies the standardized JSON error response.
+func assertAPIErrorResponse(
+	t *testing.T,
+	rec *httptest.ResponseRecorder,
+	expectedStatus int,
+	expectedCode string,
+	expectedMessage string,
+) {
+	t.Helper()
+
+	if rec.Code != expectedStatus {
+		t.Fatalf("expected status %d, got %d", expectedStatus, rec.Code)
+	}
+
+	contentType := rec.Header().Get("Content-Type")
+	if !strings.HasPrefix(contentType, "application/json") {
+		t.Fatalf("expected Content-Type application/json, got %q", contentType)
+	}
+
+	var response ErrorResponse
+
+	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
+		t.Fatalf("failed to decode error response: %v", err)
+	}
+
+	if response.Error.Code != expectedCode {
+		t.Errorf(
+			"expected error code %q, got %q",
+			expectedCode,
+			response.Error.Code,
+		)
+	}
+
+	if response.Error.Message != expectedMessage {
+		t.Errorf(
+			"expected error message %q, got %q",
+			expectedMessage,
+			response.Error.Message,
+		)
+	}
 }
 
 func TestHealth_GET(t *testing.T) {
@@ -44,9 +90,13 @@ func TestHealth_NonGET(t *testing.T) {
 
 	h.Health(rec, req)
 
-	if rec.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("expected status %d, got %d", http.StatusMethodNotAllowed, rec.Code)
-	}
+	assertAPIErrorResponse(
+		t,
+		rec,
+		http.StatusMethodNotAllowed,
+		"METHOD_NOT_ALLOWED",
+		"Only GET requests are allowed",
+	)
 }
 
 func TestReady_DBAvailable(t *testing.T) {
@@ -63,16 +113,22 @@ func TestReady_DBAvailable(t *testing.T) {
 }
 
 func TestReady_DBUnavailable(t *testing.T) {
-	h := NewHealthHandler(&fakeDBPinger{err: errors.New("db connection failed")})
+	h := NewHealthHandler(&fakeDBPinger{
+		err: errors.New("db connection failed"),
+	})
 
 	req := httptest.NewRequest(http.MethodGet, "/ready", nil)
 	rec := httptest.NewRecorder()
 
 	h.Ready(rec, req)
 
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected status %d, got %d", http.StatusServiceUnavailable, rec.Code)
-	}
+	assertAPIErrorResponse(
+		t,
+		rec,
+		http.StatusServiceUnavailable,
+		"SERVICE_UNAVAILABLE",
+		"Service is temporarily unavailable",
+	)
 }
 
 func TestReady_NonGET(t *testing.T) {
@@ -83,13 +139,17 @@ func TestReady_NonGET(t *testing.T) {
 
 	h.Ready(rec, req)
 
-	if rec.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("expected status %d, got %d", http.StatusMethodNotAllowed, rec.Code)
-	}
+	assertAPIErrorResponse(
+		t,
+		rec,
+		http.StatusMethodNotAllowed,
+		"METHOD_NOT_ALLOWED",
+		"Only GET requests are allowed",
+	)
 }
+
 func TestReady_ContextCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-
 	cancel()
 
 	req := httptest.NewRequest(http.MethodGet, "/ready", nil).WithContext(ctx)
@@ -99,10 +159,15 @@ func TestReady_ContextCancelled(t *testing.T) {
 
 	h.Ready(rec, req)
 
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected status %d, got %d", http.StatusServiceUnavailable, rec.Code)
-	}
+	assertAPIErrorResponse(
+		t,
+		rec,
+		http.StatusServiceUnavailable,
+		"SERVICE_UNAVAILABLE",
+		"Service is temporarily unavailable",
+	)
 }
+
 func TestReady_PingTimeout(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/ready", nil)
 	rec := httptest.NewRecorder()
@@ -111,9 +176,13 @@ func TestReady_PingTimeout(t *testing.T) {
 
 	h.Ready(rec, req)
 
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected status %d, got %d", http.StatusServiceUnavailable, rec.Code)
-	}
+	assertAPIErrorResponse(
+		t,
+		rec,
+		http.StatusServiceUnavailable,
+		"SERVICE_UNAVAILABLE",
+		"Service is temporarily unavailable",
+	)
 }
 
 func TestHealth_DoesNotPingDatabase(t *testing.T) {
@@ -133,6 +202,7 @@ func TestHealth_DoesNotPingDatabase(t *testing.T) {
 		t.Fatalf("expected 0 Ping calls, got %d", pinger.pingCalls)
 	}
 }
+
 func TestReady_PingsDatabase(t *testing.T) {
 	pinger := &fakeDBPinger{}
 	h := NewHealthHandler(pinger)

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"math/big"
 	"net/url"
+	"strconv"
+	"strings"
 
 	"github.com/Anku55/url-shortener/internal/domain"
 )
@@ -85,7 +87,11 @@ func GenerateShortCode(length int) (string, error) {
 func validateURL(originalURL string) error {
 	parsedURL, err := url.Parse(originalURL)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"%w: malformed URL: %v",
+			domain.ErrInvalidURL,
+			err,
+		)
 	}
 
 	if parsedURL.Scheme != "http" && parsedURL.Scheme != "https" {
@@ -96,8 +102,30 @@ func validateURL(originalURL string) error {
 		)
 	}
 
-	if parsedURL.Host == "" {
-		return fmt.Errorf("%w: URL host cannot be empty", domain.ErrInvalidURL)
+	if parsedURL.Hostname() == "" {
+		return fmt.Errorf(
+			"%w: URL hostname cannot be empty",
+			domain.ErrInvalidURL,
+		)
+	}
+	if strings.HasSuffix(parsedURL.Host, ":") {
+		return fmt.Errorf(
+			"%w: port cannot be empty",
+			domain.ErrInvalidURL,
+		)
+	}
+	port := parsedURL.Port()
+
+	if port != "" {
+		portNumber, err := strconv.Atoi(port)
+
+		if err != nil || portNumber > 65535 {
+			return fmt.Errorf(
+				"%w: invalid port %q",
+				domain.ErrInvalidURL,
+				port,
+			)
+		}
 	}
 
 	return nil

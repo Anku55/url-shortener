@@ -79,12 +79,20 @@ func TestGetOriginalURLNotFound(t *testing.T) {
 func TestShortenURLInvalidURL(t *testing.T) {
 	store := storage.NewMemoryStorage()
 	service := NewURLService(store, GenerateShortCode)
+
 	invalidURL := "ftp://example.com "
 
-	shortCode, err := service.ShortenURL(context.Background(), invalidURL)
+	shortCode, err := service.ShortenURL(
+		context.Background(),
+		invalidURL,
+	)
 
 	if err == nil {
 		t.Fatal("expected an error for invalid URL")
+	}
+
+	if !errors.Is(err, domain.ErrInvalidURL) {
+		t.Fatalf("expected ErrInvalidURL, got %v", err)
 	}
 
 	if shortCode != "" {
@@ -96,16 +104,13 @@ func TestShortenURLCollision(t *testing.T) {
 
 	store := storage.NewMemoryStorage()
 
-	// Prepopulate storage with an existing short code
 	if err := store.Set(context.Background(), "abc123", "https://google.com"); err != nil {
 		t.Fatalf("failed to prepopulate storage: %v", err)
 	}
-	// Fake generator returns collision first, then a new code
 	generator := fakeGenerator([]string{"abc123", "xyz789"})
 
 	service := NewURLService(store, generator)
 
-	// Shorten a different URL
 	originalURL := "https://github.com"
 
 	shortCode, err := service.ShortenURL(context.Background(), originalURL)
@@ -114,12 +119,10 @@ func TestShortenURLCollision(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	// Verify that a new code was generated
 	if shortCode != "xyz789" {
 		t.Fatalf("expected xyz789, got %s", shortCode)
 	}
 
-	// Verify existing mapping was not overwritten
 	existingURL, exists := store.Get(context.Background(), "abc123")
 
 	if exists != nil {
@@ -130,7 +133,6 @@ func TestShortenURLCollision(t *testing.T) {
 		t.Fatalf("existing mapping was overwritten: got %s", existingURL)
 	}
 
-	// Verify new mapping was stored
 	newURL, exists := store.Get(context.Background(), "xyz789")
 
 	if exists != nil {
@@ -249,5 +251,143 @@ func TestShortenURLGeneratorFailure(t *testing.T) {
 
 	if store.setCalls != 0 {
 		t.Fatalf("expected 0 storage writes, got %d", store.setCalls)
+	}
+}
+
+func TestShortenURLMalformedURL(t *testing.T) {
+	store := storage.NewMemoryStorage()
+	service := NewURLService(store, GenerateShortCode)
+
+	invalidURL := "https://[::1"
+
+	shortCode, err := service.ShortenURL(
+		context.Background(),
+		invalidURL,
+	)
+
+	if err == nil {
+		t.Fatal("expected an error for malformed URL")
+	}
+
+	if !errors.Is(err, domain.ErrInvalidURL) {
+		t.Fatalf(
+			"expected ErrInvalidURL, got %v",
+			err,
+		)
+	}
+
+	if shortCode != "" {
+		t.Fatalf(
+			"expected empty short code, got %s",
+			shortCode,
+		)
+	}
+}
+func TestShortenURLMissingScheme(t *testing.T) {
+	store := storage.NewMemoryStorage()
+	service := NewURLService(store, GenerateShortCode)
+
+	_, err := service.ShortenURL(
+		context.Background(),
+		"example.com",
+	)
+
+	if !errors.Is(err, domain.ErrInvalidURL) {
+		t.Fatalf("expected ErrInvalidURL, got %v", err)
+	}
+}
+func TestShortenURLUppercaseScheme(t *testing.T) {
+	store := storage.NewMemoryStorage()
+	service := NewURLService(store, GenerateShortCode)
+
+	_, err := service.ShortenURL(
+		context.Background(),
+		"HTTPS://example.com",
+	)
+
+	if err != nil {
+		t.Fatalf("expected uppercase HTTPS scheme to be accepted, got %v", err)
+	}
+}
+func TestShortenURLMissingHost(t *testing.T) {
+	store := storage.NewMemoryStorage()
+	service := NewURLService(store, GenerateShortCode)
+
+	_, err := service.ShortenURL(
+		context.Background(),
+		"https://",
+	)
+
+	if !errors.Is(err, domain.ErrInvalidURL) {
+		t.Fatalf("expected ErrInvalidURL, got %v", err)
+	}
+}
+
+func TestShortenURLInvalidPort(t *testing.T) {
+	store := storage.NewMemoryStorage()
+	service := NewURLService(store, GenerateShortCode)
+
+	_, err := service.ShortenURL(
+		context.Background(),
+		"https://example.com:abc",
+	)
+
+	if !errors.Is(err, domain.ErrInvalidURL) {
+		t.Fatalf("expected ErrInvalidURL, got %v", err)
+	}
+
+}
+
+func TestShortenURLPortOutOfRange(t *testing.T) {
+	store := storage.NewMemoryStorage()
+	service := NewURLService(store, GenerateShortCode)
+
+	_, err := service.ShortenURL(
+		context.Background(),
+		"https://example.com:65536",
+	)
+
+	if !errors.Is(err, domain.ErrInvalidURL) {
+		t.Fatalf("expected ErrInvalidURL, got %v", err)
+	}
+}
+
+func TestShortenURLMaximumValidPort(t *testing.T) {
+	store := storage.NewMemoryStorage()
+	service := NewURLService(store, GenerateShortCode)
+
+	_, err := service.ShortenURL(
+		context.Background(),
+		"https://example.com:65535",
+	)
+
+	if err != nil {
+		t.Fatalf("expected valid port to be accepted, got %v", err)
+	}
+}
+func TestShortenURLEmptyHostnameWithPort(t *testing.T) {
+	store := storage.NewMemoryStorage()
+	service := NewURLService(store, GenerateShortCode)
+
+	_, err := service.ShortenURL(
+		context.Background(),
+		"https://:8080",
+	)
+
+	if !errors.Is(err, domain.ErrInvalidURL) {
+		t.Fatalf("expected ErrInvalidURL, got %v", err)
+	}
+}
+func TestShortenURLEmptyPort(t *testing.T) {
+	store := storage.NewMemoryStorage()
+	service := NewURLService(store, GenerateShortCode)
+
+	_, err := service.ShortenURL(
+		context.Background(),
+		"https://example.com:",
+	)
+
+	if !errors.Is(err, domain.ErrInvalidURL) {
+		t.Fatalf("expected ErrInvalidURL, got %v", err)
 	}
 }

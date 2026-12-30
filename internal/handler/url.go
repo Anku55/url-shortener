@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -72,17 +73,58 @@ func (h *URLHandler) logInternalError(
 	)
 }
 
+const maxRequestBodySize = 1 << 20
+
 func (h *URLHandler) Shorten(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeError(
+			w,
+			http.StatusMethodNotAllowed,
+			"METHOD_NOT_ALLOWED",
+			"Only POST requests are allowed",
+		)
 		return
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodySize)
+
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+
 	var req ShortenRequest
 
-	err := json.NewDecoder(r.Body).Decode(&req)
+	err := decoder.Decode(&req)
 	if err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+		var maxBytesErr *http.MaxBytesError
+
+		if errors.As(err, &maxBytesErr) {
+			writeError(
+				w,
+				http.StatusRequestEntityTooLarge,
+				"REQUEST_BODY_TOO_LARGE",
+				"Request body exceeds the maximum allowed size",
+			)
+			return
+		}
+
+		writeError(
+			w,
+			http.StatusBadRequest,
+			"INVALID_REQUEST",
+			"Invalid request body",
+		)
+		return
+	}
+
+	err = decoder.Decode(&struct{}{})
+
+	if err != io.EOF {
+		writeError(
+			w,
+			http.StatusBadRequest,
+			"INVALID_REQUEST",
+			"Request body must contain exactly one JSON object",
+		)
 		return
 	}
 
@@ -90,13 +132,23 @@ func (h *URLHandler) Shorten(w http.ResponseWriter, r *http.Request) {
 
 	if err != nil {
 		if errors.Is(err, domain.ErrInvalidURL) {
-			http.Error(w, "invalid URL", http.StatusBadRequest)
+			writeError(
+				w,
+				http.StatusBadRequest,
+				"INVALID_URL",
+				"The provided URL is invalid",
+			)
 			return
 		}
 
 		h.logInternalError(r, "shorten_url", err)
 
-		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		writeError(
+			w,
+			http.StatusInternalServerError,
+			"INTERNAL_ERROR",
+			"An internal server error occurred",
+		)
 		return
 	}
 
@@ -107,12 +159,51 @@ func (h *URLHandler) Shorten(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		h.logger.ErrorContext(
+			r.Context(),
+			"failed to encode shorten response",
+			"error", err,
+		)
+	}
+}
+
+type APIError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type ErrorResponse struct {
+	Error APIError `json:"error"`
+}
+
+func writeError(
+	w http.ResponseWriter,
+	status int,
+	code string,
+	message string,
+) {
+	response := ErrorResponse{
+		Error: APIError{
+			Code:    code,
+			Message: message,
+		},
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+
 	json.NewEncoder(w).Encode(response)
 }
 
 func (h *URLHandler) Redirect(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeError(
+			w,
+			http.StatusMethodNotAllowed,
+			"METHOD_NOT_ALLOWED",
+			"Only GET requests are allowed",
+		)
 		return
 	}
 
@@ -121,15 +212,24 @@ func (h *URLHandler) Redirect(w http.ResponseWriter, r *http.Request) {
 	originalURL, err := h.service.GetOriginalURL(r.Context(), shortCode)
 	if err != nil {
 		if errors.Is(err, domain.ErrURLNotFound) {
-			http.Error(w, "short URL not found", http.StatusNotFound)
+			writeError(
+				w,
+				http.StatusNotFound,
+				"URL_NOT_FOUND",
+				"Short URL not found",
+			)
 			return
 		}
 
 		h.logInternalError(r, "get_original_url", err)
 
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		writeError(
+			w,
+			http.StatusInternalServerError,
+			"INTERNAL_ERROR",
+			"An internal server error occurred",
+		)
 		return
 	}
-
 	http.Redirect(w, r, originalURL, http.StatusFound)
 }

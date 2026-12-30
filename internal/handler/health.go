@@ -21,7 +21,7 @@ func NewHealthHandler(pinger DBPinger) *HealthHandler {
 }
 func (h *HealthHandler) Health(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Only GET requests are allowed")
 		return
 	}
 
@@ -30,7 +30,12 @@ func (h *HealthHandler) Health(w http.ResponseWriter, r *http.Request) {
 
 func (h *HealthHandler) Ready(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		writeError(
+			w,
+			http.StatusMethodNotAllowed,
+			"METHOD_NOT_ALLOWED",
+			"Only GET requests are allowed",
+		)
 		return
 	}
 
@@ -38,7 +43,12 @@ func (h *HealthHandler) Ready(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	if err := h.pinger.Ping(ctx); err != nil {
-		http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+		writeError(
+			w,
+			http.StatusServiceUnavailable,
+			"SERVICE_UNAVAILABLE",
+			"Service is temporarily unavailable",
+		)
 		return
 	}
 
