@@ -52,11 +52,14 @@ func run() error {
 
 	urlService := service.NewURLService(store, service.GenerateShortCode)
 	urlHandler := handler.NewURLHandler(urlService, appLogger)
+	healthHandler := handler.NewHealthHandler(pool)
 
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/shorten", urlHandler.Shorten)
 	mux.HandleFunc("/", urlHandler.Redirect)
+	mux.HandleFunc("/health", healthHandler.Health)
+	mux.HandleFunc("/ready", healthHandler.Ready)
 
 	server := &http.Server{
 		Addr: ":8080",
